@@ -1,0 +1,13 @@
+services:
+  chatdmp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: chatdmp
+    ports:
+      - "3838:3838"
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - ./shiny/output:/app/shiny/output
+    restart: unless-stopped

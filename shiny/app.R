@@ -1,6 +1,5 @@
 library(shiny)
 library(shinyjs)
-library(openai)
 library(stringi)
 library(uuid)
 library(shinyalert)
@@ -9,8 +8,19 @@ library(jsonlite)
 library(dplyr)
 library(lubridate)
 
-# read local configuration options
-source("config.R")
+# Optional local configuration for API key.
+if (file.exists("config.R")) {
+  source("config.R")
+}
+
+if (!exists(".api_key")) {
+  if (exists("api_key")) {
+    .api_key <- api_key
+  } else {
+    .api_key <- Sys.getenv("OPENAI_API_KEY", "")
+  }
+}
+
 # read reference lists for use in controls
 source("reference.R")
 # read utility functions 
@@ -155,12 +165,21 @@ shinyApp(
   ),
   
   server = function(input, output, session) {
+    has_api_key <- function() {
+      nchar(trimws(.api_key)) > 0
+    }
+
     # https://stackoverflow.com/questions/64359528/creating-a-data-frame-from-inputs-in-shiny
     dmp <- reactiveVal("")
     dmp_uuid <- reactiveVal(UUIDgenerate())
     session_timestamp <- reactiveVal(gsub(":","",gsub(" ","_",ymd_hms(now(tzone="UTC")))))
     gptResponse <- reactiveVal("No DMP has been generated yet")
     change_index <- reactiveVal(0)
+
+    if (!has_api_key()) {
+      shinyjs::disable("buildAndSubmitCompletion")
+      gptResponse("API key is not configured. Running in local-only mode (no ChatGPT submission).")
+    }
     
     
     data <- reactiveValues(
@@ -264,6 +283,16 @@ shinyApp(
     })
     
     observeEvent(input$buildAndSubmitCompletion, {
+      if (!has_api_key()) {
+        gptResponse("API key is not configured. Create shiny/config.R (api_key <- \"...\") or set OPENAI_API_KEY.")
+        return(invisible(NULL))
+      }
+
+      if (!requireNamespace("openai", quietly = TRUE)) {
+        gptResponse("R package 'openai' is not installed. Run install.packages('openai') to enable ChatGPT submission.")
+        return(invisible(NULL))
+      }
+
       # update chat messages content for the ChatGPT request
       chatCompletion$model <- unbox(input$model)
       chatCompletion$temperature <- unbox(input$temp)
@@ -326,7 +355,7 @@ shinyApp(
       print(paste("submitting request:", ymd_hms(now(tzone="UTC"))))
       gptResponse(paste("Submitting request: ", ymd_hms(now(tzone="UTC")), "\n", sep=""))
       #print(chatCompletion)
-      response <- create_chat_completion(
+      response <- openai::create_chat_completion(
         model = chatCompletion$model,
         temperature = as.numeric(chatCompletion$temperature),
         presence_penalty = as.numeric(chatCompletion$presence_penalty),
